@@ -5,7 +5,7 @@ description: Summarizes code changes in a fixed, scannable format (TL;DR, Proble
 
 # Change Summary
 
-Produce a summary a teammate can read in under a minute and act on. Lead with the outcome, pin every claim to code, and draw a diagram only when the change is hard to follow in prose.
+Write for a teammate scanning the summary. Put the outcome and any action they must take first. They should get the fix by reading the headings and bold bullet labels, then find the evidence when they need it.
 
 ## Workflow
 
@@ -23,7 +23,7 @@ Produce a summary a teammate can read in under a minute and act on. Lead with th
 
 | Size | When | Sections |
 |------|------|----------|
-| Small | One concern and ≤ ~30 changed lines (insertions + deletions) | TL;DR, Solution, Verification |
+| Small | One concern, roughly 30 changed lines or fewer, with no diagram or material rollout caveat | TL;DR, Solution, Verification |
 | Standard | Everything else | All sections except Diagram, which follows the diagram rule |
 
 ## Template
@@ -32,47 +32,47 @@ Use these exact headings, in this order. Omit a section only as the size table a
 
 ````markdown
 ## TL;DR
-<1–2 sentences. What changed and the effect, in plain words. No file names. For mixed changes, end with "Also: <short list>.">
+<One sentence on the main behavior change and who it affects. Use a second sentence only for the most important caveat, action, or secondary change. No file names.>
 
 ## Problem
-<What was wrong or missing. For bugs, the mechanism (root cause), not just the symptom.>
+<1–2 sentences. Explain the old behavior and its consequence. For bugs, name the cause or say if it's unconfirmed.>
 
 ## Solution
-<One sentence stating the key idea.>
+<Optional: one sentence tying several fixes together, only if it adds context.>
 
-- **`path/to/file.ext:LINE`**: <what changed> → <why it solves the problem>
-- **`path/to/other.ext:LINE`**: ...
+- **<Specific fix>**: <what changed and why it works>. (`path/to/file.ext:LINE`)
+- **<Specific fix>**: <what changed and why it works>. (`path/to/other.ext:LINE`, `path/to/test.ext:LINE`)
 
 <Optional: the single most important before/after snippet, ≤ 12 lines, as a ```diff block.>
 
 ## Diagram
+<Explain the key sequence or branch in plain text so the diagram is optional to read.>
+
 ```mermaid
 <flowchart / sequenceDiagram / stateDiagram-v2>
 ```
 
 ## Verification
-- `<command>`: <observed result>
-- Not verified: <what, and why>
+- **Passed**: <what passed> (`<command>`).
+- **Failed**: <what failed and where> (`<command>`).
+- **Not verified**: <what was not checked and why>.
 
 ## Risks & follow-ups
-- <behavior change, migration, perf, compat, or known gap>, or "None known."
+- <material behavior change or action, with timing if known>, or "None known."
 ````
 
 ## Writing "precise solutions"
 
 The Solution section is the point of the summary. Make it precise:
 
-- **Map cause to fix.** Each bullet states what changed *and* why that addresses the problem. "Added null check" is not enough; "Guard `user.org` before reading `plan` because SSO users have no org yet" is. One `→` between the what and the why is fine; don't chain arrows.
-- **Anchor to code.** Every bullet starts with a bolded `path:line`: the line number of the key changed line in the new version of the file (not the `@@` hunk start, which points at context). Ranges like `path:10-24` are fine. Use repo-relative paths; if a bullet names several files, give each its own `:line`.
-- **Keep bullets short.** At most 2 sentences (~40 words) each, and usually 2–6 bullets. Details beyond that belong in the code, not the summary.
-- **Group by intent, not by file.** One bullet per idea; list several files in a bullet if they serve the same idea. Skip mechanical noise (imports, formatting, renames) unless it is the change.
-- **Order by importance.** The bullet that carries the fix goes first.
-- **Name exact values.** Real function names, flags, thresholds, status codes, config keys. No "various improvements", "some cleanup", or "updated logic".
-- **Show the crux, once.** If one hunk is the whole fix, include it as a short `diff` block. Never paste the whole diff.
+- **Lead with the fix.** Use a bold label with a specific verb and object, such as **Reuse one charge key**. Aim for 3–7 words; leave conditions and details for the explanation. Put the most important fix first.
+- **Explain what and why.** Give one idea per bullet in one or two short sentences. Use precise names and values when they clarify the mechanism; omit mechanical edits and repeated context.
+- **End with evidence.** Put the key repo-relative `path:line` references in parentheses at the end. Use actual changed lines, not diff hunk starts. For a deletion with no useful new line, cite the old line and label it `before`, e.g. (`old.py:12` before). Ranges like `path:10-24` are fine.
+- **Keep it short.** Aim for 1–3 Solution bullets for Small or 2–5 for Standard, and about 40 words or fewer per bullet before references. Include a short diff only if it adds understanding beyond the bullets.
 
 ### Mixed changes
 
-When one diff bundles unrelated concerns, don't cram them into one story. The TL;DR describes the primary change and ends with "Also: <short list>." Solution bullets for the primary change come first; each secondary concern gets one bullet. Problem and Diagram cover only the primary change. Suggest splitting the commit or PR under Risks & follow-ups if the concerns are independent.
+When one diff bundles unrelated concerns, lead with the primary change. A required action takes priority over an “Also” sentence. Cover the remaining relevant changes in Solution; Problem and Diagram cover the primary change. Suggest splitting independent changes if it would make review easier.
 
 ## Diagram rule
 
@@ -94,23 +94,25 @@ How to draw it:
 - Keep it ≤ 12 nodes or messages. Use the real names from the code.
 - Highlight what changed: label new or changed edges/steps with `NEW` or `FIX` (e.g. `A -->|"FIX: retry with backoff"| B`), or show before/after as two `subgraph`s.
 - Quote labels that contain punctuation: `A["parse(config)"]`.
+- Keep the essential steps and branches in nearby prose, and give any rendered image descriptive alt text. Don't put information only in the image.
 - If your interface displays images (for example Cursor or a web chat; not a plain terminal), also render a PNG: write the block to a temp file outside the repo, run `npx -y @mermaid-js/mermaid-cli -i /tmp/diagram.mmd -o /tmp/diagram.png`, and embed it after the Mermaid block. If the summary is saved to a file (PR description, notes), put the PNG next to that file and link it relatively, or skip the PNG where Mermaid already renders (GitHub, GitLab). Keep the Mermaid block either way; it is the source of truth and still works as text if rendering fails.
 - Do not use AI image generation for technical diagrams; it invents labels and arrows.
 
 ## Style
 
 - Plain, complete sentences. Spell out terms; no arrow chains like `A → B → fails` in prose, no private shorthand.
-- Be honest in Verification: list only commands you actually ran and what you saw. Reading the diff is not verification. If tests exist for the change and are cheap to run, run them; otherwise say what was not verified.
+- In Verification, include only the statuses that apply. Lead with any failure or material gap, state what you observed, and put the command last when there is one. Reading the diff does not verify behavior.
+- In Risks & follow-ups, list concrete consequences and actions before minor caveats. For a PR summary, point to the key Solution bullet or ask a specific review question if it helps.
 - No praise, filler, or restating the template instructions.
 - Match the user's language if they are not writing in English; keep headings in English so tooling can parse them.
 
 ## Self-check
 
-- [ ] TL;DR is 1–2 sentences and understandable without the rest.
+- [ ] In at most two sentences, the TL;DR says what changed, who is affected, and whether they must act.
 - [ ] Problem names the root cause, not just the symptom (Standard size).
-- [ ] Every Solution bullet starts with a bolded `path:line`, says *why*, and is at most 2 sentences.
-- [ ] Diagram present if and only if both parts of the diagram rule hold; it is valid Mermaid with real names.
-- [ ] Verification lists real commands and results, or explicitly says what was not verified.
+- [ ] Scanning only the bold Solution labels tells the story. Every bullet says why it works and ends with a precise code reference.
+- [ ] A diagram is included only when both parts of the rule hold. Its key information is also in the prose.
+- [ ] Verification leads with observed outcomes or an explicit gap.
 - [ ] Nothing invented: every file, function, and value appears in the diff.
 
 ## Examples

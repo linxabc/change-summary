@@ -18,44 +18,57 @@ import tempfile
 
 ORDER = ["TL;DR", "Problem", "Solution", "Diagram", "Verification", "Risks & follow-ups"]
 REQUIRED = ["TL;DR", "Solution", "Verification"]
-BULLET_ANCHOR = re.compile(r"^- \*\*`[^`]+:\d+(?:[-–]\d+)?`")
+STANDARD = ["Problem", "Risks & follow-ups"]
+CODE_REF = r"`[^`\n]+:[1-9]\d*(?:[-–][1-9]\d*)?`(?: before)?"
+TRAILING_REFS = re.compile(rf" \({CODE_REF}(?:, {CODE_REF})*\)$")
+BOLD_LABEL = re.compile(r"^\*\*(\S.*?)\*\*: +")
+STATUS = re.compile(r"^\*\*(?:Passed|Failed|Not verified)\*\*: +\S")
 
 
 def split_sections(text):
-    sections, current, in_fence = {}, None, False
+    sections, headings, current, in_fence = {}, [], None, False
     for line in text.splitlines():
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
         if not in_fence and line.startswith("## "):
             current = line[3:].strip()
+            headings.append(current)
             sections.setdefault(current, [])
             continue
         if current is not None:
             sections[current].append(line)
-    return {k: "\n".join(v).strip() for k, v in sections.items()}
+    return {k: "\n".join(v).strip() for k, v in sections.items()}, headings
+
+
+def bullets(section):
+    prose = re.sub(r"```.*?```", "", section, flags=re.S)
+    return [" ".join(item.split()) for item in re.findall(
+        r"^- (.+(?:\n[ \t]+[^\n]+)*)", prose, flags=re.M
+    )]
 
 
 def check(text, render=False):
     errors, warnings = [], []
-    sections = split_sections(text)
-    names = list(sections)
+    sections, names = split_sections(text)
 
-    for name in REQUIRED:
+    required = REQUIRED + STANDARD if any(n in sections for n in STANDARD + ["Diagram"]) else REQUIRED
+    for name in required:
         if name not in sections:
             errors.append(f"missing required section '## {name}'")
         elif not sections[name]:
             errors.append(f"section '## {name}' is empty")
 
-    unknown = [n for n in names if n not in ORDER]
-    for n in unknown:
-        warnings.append(f"unexpected section '## {n}' (allowed: {', '.join(ORDER)})")
+    for n in sections:
+        if n not in ORDER:
+            errors.append(f"unexpected section '## {n}' (allowed: {', '.join(ORDER)})")
+        if names.count(n) > 1:
+            errors.append(f"duplicate section '## {n}'")
     known = [n for n in names if n in ORDER]
     if known != sorted(known, key=ORDER.index):
         errors.append(f"sections out of order: {known}; expected order {ORDER}")
 
     tldr = sections.get("TL;DR", "")
     if tldr:
-        tldr = re.split(r"\bAlso:", tldr, maxsplit=1)[0]
         sentences = [s for s in re.split(r"(?<=[.!?。！？])\s+", tldr) if s.strip()]
         words = len(tldr.split())
         if len(sentences) > 2:
@@ -65,30 +78,47 @@ def check(text, render=False):
 
     solution = sections.get("Solution", "")
     if solution:
-        prose = re.sub(r"```.*?```", "", solution, flags=re.S)
-        bullets = [l for l in prose.splitlines() if l.startswith("- ")]
-        if not bullets:
-            errors.append("Solution has no bullets; add '- **`path:line`**: what -> why' items")
-        if len(bullets) > 8:
-            warnings.append(f"Solution has {len(bullets)} bullets; aim for 2-6")
-        for b in bullets:
-            if not BULLET_ANCHOR.match(b):
-                errors.append(f"Solution bullet lacks a bolded `path:line` anchor: {b[:80]}")
-            words = len(re.sub(r"`[^`]*`", "x", b).split())
-            if words > 60:
-                warnings.append(f"Solution bullet is {words} words; keep it to ~40: {b[:60]}")
-        lead = prose.split("\n- ", 1)[0].strip()
-        if not lead or lead.startswith("- "):
-            warnings.append("Solution should open with one sentence stating the key idea")
+        items = bullets(solution)
+        if not items:
+            errors.append("Solution has no bullets; use '- **Specific fix**: explanation. (`path:line`)'")
+        limit = 3 if required == REQUIRED else 5
+        if len(items) > limit:
+            warnings.append(f"Solution has {len(items)} bullets; aim for {limit} or fewer")
+        for item in items:
+            label = BOLD_LABEL.match(item)
+            references = TRAILING_REFS.search(item)
+            if not label or re.fullmatch(CODE_REF, label[1]):
+                errors.append(f"Solution bullet should start with a bold fix label: {item[:80]}")
+            if not references:
+                errors.append(f"Solution bullet should end with `path:line` references: {item[:80]}")
+            elif label and not item[label.end():references.start()].strip():
+                errors.append(f"Solution bullet needs an explanation after its label: {item[:80]}")
+            prose = item[:references.start()] if references else item
+            words = len(re.sub(r"`[^`]*`", "x", prose).split())
+            if words > 40:
+                warnings.append(f"Solution bullet is {words} words before references; aim for ~40: {item[:60]}")
+
+    verification = sections.get("Verification", "")
+    if verification:
+        items = bullets(verification)
+        if not items:
+            errors.append("Verification needs at least one status bullet")
+        for item in items:
+            if not STATUS.match(item):
+                errors.append(f"Verification bullet should start with a bold status: {item[:80]}")
 
     if "Diagram" in sections:
-        m = re.search(r"```mermaid\n(.*?)```", sections["Diagram"], re.S)
-        if not m:
+        diagram = sections["Diagram"]
+        m = re.search(r"^```mermaid\n(.*?)^```$", diagram, re.M | re.S)
+        if not m or not m[1].strip():
             errors.append("Diagram section has no ```mermaid block")
-        elif render:
-            err = render_mermaid(m.group(1))
-            if err:
-                errors.append(f"Mermaid diagram failed to render: {err}")
+        else:
+            if not diagram[:m.start()].strip():
+                errors.append("Diagram needs a text explanation before the Mermaid block")
+            if render:
+                err = render_mermaid(m[1])
+                if err:
+                    errors.append(f"Mermaid diagram failed to render: {err}")
 
     return errors, warnings
 

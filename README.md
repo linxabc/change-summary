@@ -6,39 +6,34 @@ Works with any agent that supports the open `SKILL.md` standard, including Claud
 
 ## What you get
 
-````markdown
+```markdown
 ## TL;DR
-Checkout no longer double-charges when the payment provider is slow: retries now reuse one idempotency key, and the order is marked paid only from the webhook.
-
-## Problem
-When Stripe took longer than our 10 s client timeout, the job queue retried, and each retry sent a new charge with a fresh idempotency key...
+Weekly reports now show dates in the viewer's time zone. A Monday evening entry in Los Angeles no longer shows up as Tuesday.
 
 ## Solution
-Make the charge request idempotent per order and move the "paid" transition to the webhook.
-
-- **`server/payments/charge.py:31`**: idempotency key is now `f"order-{order.id}-charge"` instead of `uuid4()` → Stripe deduplicates every retry for the same order.
-- **`server/webhooks/stripe.py:22`**: new `charge.succeeded` handler calls `order.mark_paid()`, which ignores orders already paid → the webhook is the single source of truth.
-
-## Diagram
-(Mermaid sequence diagram of the retry and webhook flow)
+- **Use the viewer's time zone**: Format `row.timestamp` in the browser's time zone so the date doesn't roll over at midnight UTC for viewers elsewhere. (`web/src/reports/WeeklyTable.tsx:48`)
 
 ## Verification
-- `pytest server/tests/payments -q`: 41 passed, including new `test_retry_reuses_idempotency_key`.
-- Not verified: behavior under real production latency.
+- **Passed**: 6 report tests, including Los Angeles at 01:30 UTC, still the previous day locally (`npm test -- WeeklyTable`).
+```
 
-## Risks & follow-ups
-- Orders stay `pending` until the webhook arrives (usually < 2 s).
-````
-
-Full examples, including the rendered diagram, are in [`skills/change-summary/references/examples.md`](skills/change-summary/references/examples.md).
+See [the full examples](skills/change-summary/references/examples.md) for a standard summary with Problem, Diagram, and Risks & follow-ups.
 
 Key rules the skill enforces:
 
-- **Two sizes.** Small changes get TL;DR, Solution, and Verification only. Everything else gets every section.
-- **Precise solutions.** Every bullet starts with a bolded `path:line`, states what changed *and why it fixes the problem*, and stays under ~40 words.
-- **Diagrams only when they help.** A diagram is added when 3+ components interact, a cross-component flow or state machine changes, or the fix depends on timing, *and* the bullets alone would be hard to follow. Diagrams are Mermaid (plain text, rendered by GitHub, IDEs, and most chat UIs), optionally rendered to PNG with `mermaid-cli`.
-- **Honest verification.** Only commands that were actually run; everything else is listed as not verified.
-- **Mixed commits.** The primary change leads; unrelated changes are listed as "Also:" and flagged for splitting.
+- **Two sizes.** Small changes get TL;DR, Solution, and Verification. Standard summaries also explain the problem and flag risks or follow-ups.
+- **Precise solutions.** Give each bullet a bold, meaningful fix label, explain why the fix works, and put the `path:line` references last.
+- **Diagrams only when they help.** Use Mermaid when relationships or ordering are hard to understand in prose alone. Describe the key flow in text too.
+- **Honest verification.** Lead with **Passed**, **Failed**, or **Not verified**. Put commands after the results.
+
+## Why this format
+
+- [Nielsen Norman Group's scanning research](https://www.nngroup.com/articles/layer-cake-pattern-scanning/) supports predictable headings and informative opening words. Here, that means leading with the outcome, then using fix labels readers can scan without reading file paths.
+- [Google's technical writing guidance](https://developers.google.com/tech-writing/one/short-sentences) recommends one idea per sentence and lists for related items. Here, each bullet explains one mechanism and its effect.
+- [GitHub's review guidance](https://docs.github.com/en/pull-requests/concepts/helping-others-review-your-changes) recommends explaining the problem, approach, and result, and pointing reviewers to the important files. A [code-review interview study](https://dl.acm.org/doi/10.1145/3236024.3236080) also found that reviewers valued the motivation alongside the change.
+- [W3C guidance on complex images](https://www.w3.org/WAI/tutorials/images/complex/) calls for a text equivalent. The diagram helps visualize the flow, but the key information is available without it.
+
+These sources inform the design; they don't establish that this exact template reads faster. The format checks below test conformance, not human reading speed.
 
 ## Install
 
@@ -72,7 +67,7 @@ The agent picks the skill up automatically when you ask it to summarize, recap, 
 
 ## Format checker
 
-`scripts/check_summary.py` (Python 3, standard library only) checks a summary against the format: required sections and their order, TL;DR length, `path:line` anchors and bullet length in Solution, and a Mermaid block in Diagram. With `--render` it also renders the diagram through `npx @mermaid-js/mermaid-cli` to catch syntax errors.
+`scripts/check_summary.py` (Python 3, standard library only) checks heading order, fix-first Solution bullets with trailing `path:line` references, verification labels, and diagram prose. It flags overly long bullets as warnings. With `--render` it also renders the Mermaid diagram to catch syntax errors. Update older summaries that put file references or commands first before linting them against this format.
 
 ```bash
 python3 skills/change-summary/scripts/check_summary.py summary.md --render
@@ -82,7 +77,9 @@ Agents can run it as a self-check; you can also use it in CI to lint PR descript
 
 ## How it was tested
 
-Claude, GPT, Gemini, and Grok models each summarized the same three commits: a 4-line fix, a 2-file change, and a 37-file feature with unrelated side changes. All 12 summaries passed the format checker and every Mermaid diagram rendered. The models disagreed on whether the 2-file fix needed a diagram. After the rule was clarified, GPT and Grok both skipped the diagram for that fix and included one for the larger change. All four follow-up summaries passed the checker.
+The current checker is tested against the small and standard examples and against common format errors. Fresh model trials exercised a small fix and a multi-component feature. The feature summary's first draft exceeded the length guidance; after revision, it passed the checker without warnings and its Mermaid diagram rendered.
+
+In earlier trials of the original format, Claude, GPT, Gemini, and Grok models each summarized three commits. The models disagreed on whether a 2-file fix needed a diagram. After the rule was clarified, GPT and Grok both skipped the diagram for that fix and included one for the larger change.
 
 These were model trials with the skill instructions loaded explicitly, not end-to-end trials of each CLI. Claude Code discovered the skill in `.claude/skills/` and exposed `/change-summary`, but generating a summary there required signing in. Codex and Gemini CLI were not tested directly.
 
