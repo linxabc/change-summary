@@ -82,7 +82,9 @@ Agents can run it as a self-check; you can also use it in CI to lint PR descript
 
 ## How it was tested
 
-The skill was run against real commits of three sizes (a 4-line fix, a 2-file change, and a 37-file feature with unrelated side changes) by agents from four model families: Claude, GPT, Gemini, and Grok. All 12 summaries passed the checker, every Mermaid diagram rendered, and the four agents made the same diagram decision on every commit. Ambiguities the agents reported in the first round (line-number source, when a diagram is required, mixed commits, bullet length) were fixed, and a second round confirmed them resolved. Claude Code also discovered the skill on its own from `.claude/skills/` and exposed it as `/change-summary`.
+Claude, GPT, Gemini, and Grok models each summarized the same three commits: a 4-line fix, a 2-file change, and a 37-file feature with unrelated side changes. All 12 summaries passed the format checker and every Mermaid diagram rendered. The models disagreed on whether the 2-file fix needed a diagram. After the rule was clarified, GPT and Grok both skipped the diagram for that fix and included one for the larger change. All four follow-up summaries passed the checker.
+
+These were model trials with the skill instructions loaded explicitly, not end-to-end trials of each CLI. Claude Code discovered the skill in `.claude/skills/` and exposed `/change-summary`, but generating a summary there required signing in. Codex and Gemini CLI were not tested directly.
 
 Run the checker's unit tests with:
 
